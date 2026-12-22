@@ -1,0 +1,121 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>RevenueGuard • Reconciliation</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px system-ui;color:#172744;background:#f7f9fc;font-variant-numeric:tabular-nums}header,main{padding:0 5%;max-width:1440px;margin:auto}header,.row,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{min-height:74px;background:white;border-bottom:1px solid #e2e7ef}strong{font-size:19px;letter-spacing:-.6px}i{background:#5244dc;color:white;padding:5px 9px;border-radius:9px;font-style:normal;font-weight:bold}.push{margin-left:auto}main{padding-top:32px;padding-bottom:50px}h1,h2,p{margin:0}h1{font-size:29px;letter-spacing:-1px}h2{font-size:17px}p,small,label,th{color:#61718b}p{line-height:1.6;margin:6px 0}button,input,select{font:inherit;padding:9px 13px;border:1px solid #d8dfeb;border-radius:7px;background:white;color:inherit}button,select{cursor:pointer}button{font-weight:550}button:hover,tr[data-id]:hover{background:#f1f2ff}.primary,.primary:hover{background:#5145d8;color:white;border-color:#5145d8}.panel,dialog{background:white;border:1px solid #e0e5ee;border-radius:13px;box-shadow:0 2px 4px #2341;overflow:hidden}.metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:24px 0;gap:1px;background:#e5e9f1}.metrics div{background:white;padding:22px}.metrics b{display:block;font-size:clamp(19px,2vw,30px);margin:7px 0;letter-spacing:-.7px}.bar{height:9px;display:flex;border-radius:8px;overflow:hidden;background:#eef1f6;margin:18px 0}.bar span{display:block}.pad,nav{padding:19px 22px}nav{border-top:1px solid #e7ebf2}table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}td,th{padding:16px;border-top:1px solid #e8edf5}td:first-child,th:first-child{text-align:left;padding-left:22px}th{font-size:12px;background:#fafbfd;font-weight:550}td small{display:block;margin-top:4px}.chip{padding:4px 9px;border-radius:6px;background:#f0efff;color:#5144bc;font-size:12px;font-weight:550}.good{background:#def7ed;color:#057752}.warn{background:#fff1db;color:#a14b00}.link{border:0;color:#5145cf;padding:4px;background:none}dialog{width:min(520px,95%);padding:25px;color:inherit;overflow:auto}dialog::backdrop{background:#14254c55}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0}label input{width:100%;margin-top:5px}pre{white-space:pre-wrap;font:inherit;background:#f4f6fb;padding:15px;line-height:1.65;border-radius:8px}#err{color:#af301b}footer{margin:18px 0;color:#62738e}button:focus-visible{outline:3px solid #8076fc} @media(max-width:800px){.metrics{grid-template-columns:1fr 1fr}.metrics div{padding:13px}header{padding-block:14px}nav input{width:100%}.push{margin-left:0}main{padding-top:18px}}
+</style>
+<header><i>R</i><strong>RevenueGuard</strong><span class=chip id=mode>Sample data</span><button class=push id=reset>Reset demo</button><button id=save>Save workspace</button><button id=load class=primary>↑ Import JSON</button><input hidden type=file id=file accept=".json"></header>
+<main><div class=row><div><h1>Revenue reconciliation</h1><p>Compare contracted usage, issued invoices and allocated payments.</p></div><button class=push id=report>↓ Export review</button></div><p role=alert id=err></p>
+<section class="panel metrics" id=cards></section>
+<section class=panel><div class=pad><div class=row><h2>Expected revenue breakdown</h2><small class=push id=rate></small></div><div class=bar id=chart></div><div class=row id=legend></div></div>
+<nav><h2>Invoice review</h2><small id=count></small><input class=push id=query type=search placeholder="Search customer or invoice" aria-label=Search><select id=filter aria-label=Status><option>All invoices</option><option>Needs review</option><option>Approved</option><option>Matched</option></select></nav>
+<div style="overflow:auto"><table><thead><tr><th>Customer / Invoice</th><th>Expected</th><th>Invoiced</th><th>Allocated</th><th>Unbilled</th><th>Outstanding</th><th>Status</th><th>Action</th></tr></thead><tbody id=rows></tbody></table></div></section>
+<footer>INR · One billing period per invoice · Local session only. Save your workspace before closing. Approvals never send messages or post transactions.</footer></main>
+<dialog id=detail></dialog>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const money=n=>'₹'+(n/100).toLocaleString('en-IN',{maximumFractionDigits:2})
+const sample=[
+['Orbit Labs',1042,50000,1000000,1500000,5,50000,45000],
+['Pineworks',1043,36000,200000,220000,10,38000,38000],
+['Kite Systems',1044,80000,500000,600000,15,95000,76000],
+['Cedar Cloud',1045,24000,100000,175000,8,24000,24000],
+['Nova Freight',1046,68000,400000,355000,12,68000,68000],
+['Lumen Data',1047,18000,100000,105000,20,20000,21000],
+['Fieldnote',1048,40000,400000,450000,10,45000,45000]
+].map(([customer,n,base,included,usage,price,bill,cash])=>({customer,id:'INV-'+n,base:base*100,included,usage,price,bill:bill*100,payments:[{ref:'TX-'+(n+7000),amount:cash*100}]}))
+const fields={base:'Base fee (paise)',included:'Included calls',usage:'Actual calls',price:'Paise per extra call',bill:'Invoice (paise)'}
+function check(b,msg){if(!b)throw Error(msg)}
+function calc(x){
+ const extra=Math.max(0,x.usage-x.included),expected=x.base+extra*x.price,paid=x.payments.reduce((n,p)=>n+p.amount,0)
+ const unbilled=Math.max(0,expected-x.bill),open=Math.max(0,x.bill-paid),over=Math.max(0,x.bill-expected),credit=Math.max(0,paid-x.bill)
+ const applied=Math.min(paid,x.bill,expected),due=Math.min(x.bill,expected)-applied
+ return {expected,extra,paid,unbilled,open,over,credit,applied,due,issue:!!(unbilled||open||over||credit||x.payments.some(p=>p.exception))}
+}
+function validate(a){
+ check(Array.isArray(a)&&a.length&&a.length<=5000,'Expected 1–5,000 invoices. Download the sample workspace for the schema.')
+ const ids=new Set(),valid=n=>Number.isSafeInteger(n)&&n>=0&&n<=1e12
+ let total=0
+ for(const x of a){
+ check([x.id,x.customer].every(s=>typeof s==='string'&&s.trim()&&s.length<=160)&&!ids.has(x.id),'Missing customer or invalid / duplicate invoice ID')
+ ids.add(x.id)
+ check(Object.keys(fields).every(k=>valid(x[k]))&&Array.isArray(x.payments),'Use nonnegative integers and a payments array for '+x.id)
+ const refs=new Set()
+ for(const p of x.payments){
+ check(typeof p.ref==='string'&&p.ref.trim()&&!refs.has(p.ref)&&valid(p.amount)&&(!p.exception||typeof p.exception==='string'),'Invalid or repeated payment for '+x.id)
+ refs.add(p.ref)
+ }
+ const t=calc(x);total+=t.expected+t.paid+x.bill
+ check(Number.isSafeInteger(total),'Amounts exceed supported precision')
+ check(x.approved===undefined||typeof x.approved==='string','Invalid approval')
+ }
+ return a
+}
+let data=validate(structuredClone(sample))
+function status(x){return !calc(x).issue?'Matched':x.approved?'Approved':'Needs review'}
+function render(){
+ const totals={expected:0,paid:0,unbilled:0,open:0,applied:0,due:0,over:0,credit:0}
+ for(const x of data){const t=calc(x);for(const k in totals)totals[k]+=t[k]}
+ const t=totals
+ $('cards').innerHTML=[['Expected',t.expected,'Contract + usage'],['Allocated cash',t.paid,money(t.credit)+' above invoices'],['Unbilled',t.unbilled,'Potential adjustments'],['Invoice balance',t.open,money(t.over)+' billed above terms']].map(([s,n,d])=>'<div><label>'+s+'</label><b>'+money(n)+'</b><small>'+d+'</small></div>').join('')
+ const parts=[['Collected',t.applied,'#5448d5'],['Billed, unpaid',t.due,'#9e9af3'],['Unbilled',t.unbilled,'#f3b654']]
+ $('rate').textContent=t.expected?(100*t.applied/t.expected).toFixed(1)+'% collected within terms':'No expected revenue'
+ $('chart').innerHTML=parts.map(([s,n,c])=>'<span style="background:'+c+';width:'+100*n/(t.expected||1)+'%"></span>').join('')
+ $('legend').innerHTML=parts.map(([s,n,c])=>'<span><b style="color:'+c+'">●</b> '+s+' '+money(n)+'</span>').join('')
+ list()
+}
+function list(){
+ const html=[]
+ data.forEach((x,i)=>{
+ const s=status(x),t=calc(x)
+ if(![x.customer,x.id].join(' ').toLowerCase().includes($('query').value.trim().toLowerCase())||($('filter').selectedIndex&&$('filter').value!==s))return
+ html.push('<tr data-id="'+i+'"><td><b>'+esc(x.customer)+'</b><small>'+esc(x.id)+'</small></td>'+[t.expected,x.bill,t.paid,t.unbilled,t.open].map(n=>'<td>'+money(n)+'</td>').join('')+'<td><span class="chip '+(s==='Matched'?'good':s==='Needs review'?'warn':'')+'">'+s+'</span></td><td><button class=link>Review →</button></td></tr>')
+ })
+ $('count').textContent=html.length+' of '+data.length
+ $('rows').innerHTML=html.join('')||'<tr><td colspan=8>No matching invoices</td></tr>'
+}
+function draft(x){
+ const t=calc(x),a=[]
+ if(t.over)a.push('Check potential credit of '+money(t.over)+' before collection.')
+ if(t.credit)a.push('Verify excess payment of '+money(t.credit)+'.')
+ if(t.unbilled)a.push('Draft supplemental charge of '+money(t.unbilled)+'.')
+ if(x.payments.some(p=>p.exception))a.push('Check flagged bank entries before taking action.')
+ if(t.open&&!t.over)a.push('Reminder draft — Hello '+x.customer+', our records show '+money(t.open)+' remaining on '+x.id+'. Could you confirm the payment status?')
+ return a.join('\n')||'No adjustment needed.'
+}
+function review(i){
+ const x=data[i],d=$('detail')
+ d.innerHTML='<div class=row><h2>'+esc(x.customer)+'</h2><button class=push id=close>Close</button></div><p>'+esc(x.id)+' · '+esc(x.approved?'Approved '+x.approved:'Review terms')+'</p><div class=grid>'+Object.entries(fields).map(([k,l])=>'<label>'+l+'<input type=number min=0 step=1 id="'+k+'" value="'+x[k]+'"></label>').join('')+'</div><b>Payment evidence</b><p>'+ (x.payments.map(p=>esc(p.ref)+' · '+money(p.amount)+' '+esc(p.exception||'')).join('<br>')||'No payment allocated')+'</p><pre id=math></pre><div class=row><button id=edit>Save changes</button><button class=primary id=approve>Approve draft</button></div>'
+ $('close').onclick=()=>d.close()
+ function update(){
+ try{
+ const y={...x}
+ for(const k in fields)y[k]=$(k).valueAsNumber
+ validate(data.map((z,j)=>j===i?y:z))
+ const t=calc(y),dirty=Object.keys(fields).some(k=>x[k]!==y[k])
+ $('math').textContent=money(y.base)+' + '+t.extra.toLocaleString('en-IN')+' × '+money(y.price)+' = '+money(t.expected)+'\n\n'+draft(y)
+ $('edit').disabled=!dirty
+ $('approve').disabled=dirty||(!t.issue&&!x.approved)
+ $('approve').textContent=x.approved?'Reopen review':'Approve draft'
+ $('edit').onclick=()=>{delete y.approved;data[i]=y;render();review(i)}
+ }catch(e){$('math').textContent=e.message;$('approve').disabled=$('edit').disabled=true}
+ }
+ d.oninput=update;update()
+ $('approve').onclick=()=>{if(x.approved)delete x.approved;else x.approved=new Date().toISOString();render();d.close()}
+ if(!d.open)d.showModal()
+}
+$('rows').onclick=e=>{const tr=e.target.closest('[data-id]');if(tr)review(+tr.dataset.id)}
+$('query').oninput=$('filter').onchange=list
+function download(name,s){
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'application/octet-stream'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+$('save').onclick=()=>download('workspace.json',JSON.stringify(data,null,2))
+const csv=v=>'"'+String(v).replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"'
+$('report').onclick=()=>download('review.csv','invoice,customer,expected_paise,invoiced_paise,allocated_paise,unbilled_paise,open_paise,overbilled_paise,excess_cash_paise,status,approval_time,draft\r\n'+data.map(x=>{const t=calc(x);return [x.id,x.customer,t.expected,x.bill,t.paid,t.unbilled,t.open,t.over,t.credit,status(x),x.approved||'',draft(x)].map(csv).join(',')}).join('\r\n'))
+function replace(a,m){data=validate(a);$('mode').textContent=m;$('query').value=$('err').textContent='';$('filter').selectedIndex=0;render()}
+$('reset').onclick=()=>{if(confirm('Replace this session with the original demo?'))replace(structuredClone(sample),'Sample data')}
+$('load').onclick=()=>$('file').click()
+$('file').onchange=async e=>{try{const f=e.target.files[0];if(!f)return;check(f.size<=10000000,'Limit is 10 MB');const a=validate(JSON.parse(await f.text()));if(confirm('Replace the current session with '+a.length+' imported invoices?'))replace(a,'Imported data')}catch(err){$('err').textContent=err.message}finally{e.target.value=''}}
+render()
+</script></html>

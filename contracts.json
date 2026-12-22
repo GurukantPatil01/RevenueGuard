@@ -1,0 +1,22 @@
+[
+  {
+    "customer": "Orbit Labs",
+    "id": "INV-1042",
+    "base": 5000000,
+    "included": 1000000,
+    "usage": 1500000,
+    "price": 5,
+    "bill": 5000000,
+    "payments": []
+  },
+  {
+    "customer": "Pineworks",
+    "id": "INV-1043",
+    "base": 3600000,
+    "included": 200000,
+    "usage": 220000,
+    "price": 10,
+    "bill": 3800000,
+    "payments": []
+  }
+]

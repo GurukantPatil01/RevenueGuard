@@ -1,0 +1,5 @@
+bank_txn_id,item_id,amount,category,exception
+TX-8042,INV-1042,45000.00,,PARTIAL
+TX-8043,INV-1043,18000.00,,
+TX-8044,INV-1043,20000.00,,
+TX-8045,,,BANK_FEE,
